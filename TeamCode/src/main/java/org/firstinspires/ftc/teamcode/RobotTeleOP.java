@@ -3,8 +3,11 @@ package org.firstinspires.ftc.teamcode;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.ServoImplEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
 
 @TeleOp(name = "Robot TeleOp")
 public class RobotTeleOP extends LinearOpMode {
@@ -22,14 +25,28 @@ public class RobotTeleOP extends LinearOpMode {
     private static final double servoHoldSeconds = 1.0;
     private static final double triggerThreshold = 0.25;
 
+    // Turret: REV Smart Robot Servo in its default non-continuous mode (270 degrees of travel).
+    // Angles are servo degrees, 0 to 270. Triangle returns the turret to center.
+    private static final double turretRangeDegrees = 270;
+    private static final double turretCenterDegrees = 100;
+    // Soft limits. Narrow these if the turret cannot physically turn the full 270 degrees.
+    private static final double turretMinDegrees = 0;
+    private static final double turretMaxDegrees = 270;
+    // Turning speed with the right stick pushed all the way over.
+    private static final double turretDegreesPerSecond = 90;
+    // Change to REVERSE if the turret turns the opposite way from the stick.
+    private static final Servo.Direction turretDirection = Servo.Direction.FORWARD;
+
     private final ElapsedTime loopTimer = new ElapsedTime();
     private final ElapsedTime servoTimer = new ElapsedTime();
+    private final ElapsedTime turretTimer = new ElapsedTime();
 
     private DcMotor leftWheel;
     private DcMotor rightWheel;
     private DcMotor intakeMotor;
     private DcMotor flywheelMotor;
     private Servo servo;
+    private ServoImplEx turret;
 
     protected double leftCurrentPower = 0;
     protected double rightCurrentPower = 0;
@@ -38,6 +55,7 @@ public class RobotTeleOP extends LinearOpMode {
     private boolean previousX = false;
     private boolean previousCircle = false;
     private boolean previousTrigger = false;
+    private double turretDegrees = turretCenterDegrees;
 
     @Override
     public void runOpMode() {
@@ -53,11 +71,13 @@ public class RobotTeleOP extends LinearOpMode {
 
         flywheelMotor.setPower(flywheelPower);
         loopTimer.reset();
+        turretTimer.reset();
 
         while (opModeIsActive()) {
             updateDrive();
             updateIntake();
             updateServo();
+            updateTurret();
             updateTelemetry();
         }
 
@@ -75,9 +95,13 @@ public class RobotTeleOP extends LinearOpMode {
         intakeMotor = hardwareMap.get(DcMotor.class, "Intake");
         flywheelMotor = hardwareMap.get(DcMotor.class, "Flywheel");
         servo = hardwareMap.get(Servo.class, "Dual 300 degree");
+        turret = hardwareMap.get(ServoImplEx.class, "Turret");
 
         rightWheel.setDirection(DcMotor.Direction.REVERSE);
         intakeMotor.setDirection(DcMotor.Direction.REVERSE);
+        turret.setDirection(turretDirection);
+        // Default pulses are 600-2400 us; this servo needs 500-2500 us for its full 270 degrees.
+        turret.setPwmRange(new PwmControl.PwmRange(500, 2500));
 
         leftWheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         rightWheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
@@ -163,6 +187,21 @@ public class RobotTeleOP extends LinearOpMode {
         return 145 / servoRangeDegrees;
     }
 
+    // The turret servo is first powered here, after START, so it does not move during INIT.
+    private void updateTurret() {
+        double dt = turretTimer.seconds();
+        turretTimer.reset();
+
+        if (gamepad1.y) {
+            turretDegrees = turretCenterDegrees;
+        } else {
+            turretDegrees += applyDeadzone(gamepad1.right_stick_x) * turretDegreesPerSecond * dt;
+        }
+        turretDegrees = Range.clip(turretDegrees, turretMinDegrees, turretMaxDegrees);
+
+        turret.setPosition(turretDegrees / turretRangeDegrees);
+    }
+
     private void updateTelemetry() {
         addTelemetry();
         telemetry.update();
@@ -173,5 +212,7 @@ public class RobotTeleOP extends LinearOpMode {
         telemetry.addData("Intake direction", intakeMotor.getDirection());
         telemetry.addData("Servo rotated", servoRotated);
         telemetry.addData("Flywheel power", flywheelPower);
+        telemetry.addData("Turret degrees from center",
+                Math.round(turretDegrees - turretCenterDegrees));
     }
 }
